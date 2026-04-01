@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 
 const COLLEGES = {
@@ -34,6 +34,7 @@ export default function Page() {
   const [printReportData, setPrintReportData] = useState(null);
   const [dbConnected, setDbConnected] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [expandedAgent, setExpandedAgent] = useState(null);
 
   const [fStudentName, setFStudentName] = useState('');
   const [fAgentId, setFAgentId] = useState('');
@@ -503,7 +504,95 @@ export default function Page() {
           </div>); })()}
 
           {/* AGENTS */}
-          {page === 'agents' && (() => { const list = search ? agents.filter(a => a.name.toLowerCase().includes(search.toLowerCase()) || a.phone?.includes(search)) : agents; return (<div><h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>Agents</h2><p style={{ color: '#64748b', fontSize: 13, margin: '0 0 20px' }}>{COLLEGES[activeCollege]?.name}</p><div style={S.card}>{list.length === 0 ? <div style={{ textAlign: 'center', padding: 36, color: '#94a3b8' }}>🤝 {search ? 'No match.' : 'No agents yet.'}</div> : (<div style={{ overflowX: 'auto' }}><table style={S.table}><thead><tr><th style={S.th}>Agent</th><th style={S.th}>Phone</th><th style={{ ...S.th, textAlign: 'right' }}>Students</th><th style={{ ...S.th, textAlign: 'right' }}>Comm.</th><th style={{ ...S.th, textAlign: 'right' }}>Paid</th><th style={{ ...S.th, textAlign: 'right' }}>Balance</th></tr></thead><tbody>{list.map(a => { const sts = students.filter(s => s.agent_id === a.id); const comm = sts.reduce((s, st) => s + Number(st.commission), 0); const paid = sts.reduce((s, st) => s + getStudentPaid(st.id), 0); return (<tr key={a.id}><td style={{ ...S.td, fontWeight: 500 }}>{a.name}</td><td style={S.td}>{a.phone || '—'}</td><td style={{ ...S.td, textAlign: 'right' }}>{sts.length}</td><td style={{ ...S.td, textAlign: 'right', fontWeight: 600 }}>{fmt(comm)}</td><td style={{ ...S.td, textAlign: 'right', color: '#059669' }}>{fmt(paid)}</td><td style={{ ...S.td, textAlign: 'right', color: comm - paid > 0 ? '#dc2626' : '#059669', fontWeight: 500 }}>{fmt(comm - paid)}</td></tr>); })}</tbody></table></div>)}</div></div>); })()}
+          {page === 'agents' && (() => {
+            const list = search ? agents.filter(a => a.name.toLowerCase().includes(search.toLowerCase()) || a.phone?.includes(search)) : agents;
+            return (<div>
+              <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>Agents</h2>
+              <p style={{ color: '#64748b', fontSize: 13, margin: '0 0 20px' }}>{COLLEGES[activeCollege]?.name} — Click on an agent to see batch-wise breakdown</p>
+              <div style={S.card}>
+                {list.length === 0 ? <div style={{ textAlign: 'center', padding: 36, color: '#94a3b8' }}>🤝 {search ? 'No match.' : 'No agents yet.'}</div> : (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={S.table}>
+                      <thead><tr>
+                        <th style={S.th}></th>
+                        <th style={S.th}>Agent</th><th style={S.th}>Phone</th>
+                        <th style={{ ...S.th, textAlign: 'right' }}>Students</th>
+                        <th style={{ ...S.th, textAlign: 'right' }}>Comm.</th>
+                        <th style={{ ...S.th, textAlign: 'right' }}>Paid</th>
+                        <th style={{ ...S.th, textAlign: 'right' }}>Balance</th>
+                      </tr></thead>
+                      <tbody>
+                        {list.map(a => {
+                          const sts = students.filter(s => s.agent_id === a.id);
+                          const comm = sts.reduce((s, st) => s + Number(st.commission), 0);
+                          const paid = sts.reduce((s, st) => s + getStudentPaid(st.id), 0);
+                          const isExpanded = expandedAgent === a.id;
+
+                          // Batch-wise breakdown
+                          const batchMap = {};
+                          sts.forEach(s => {
+                            const batch = batches.find(b => b.id === s.batch_id);
+                            const bName = batch?.name || 'Unknown';
+                            if (!batchMap[bName]) batchMap[bName] = { students: 0, commission: 0, paid: 0 };
+                            batchMap[bName].students++;
+                            batchMap[bName].commission += Number(s.commission);
+                            batchMap[bName].paid += getStudentPaid(s.id);
+                          });
+                          const batchBreakdown = Object.entries(batchMap).map(([name, data]) => ({ name, ...data, balance: data.commission - data.paid }));
+
+                          return (
+                            <React.Fragment key={a.id}>
+                              <tr onClick={() => setExpandedAgent(isExpanded ? null : a.id)} style={{ cursor: 'pointer', background: isExpanded ? '#f8fafc' : 'transparent' }}>
+                                <td style={{ ...S.td, fontSize: 14, color: '#94a3b8', width: 30, textAlign: 'center' }}>{isExpanded ? '▼' : '▶'}</td>
+                                <td style={{ ...S.td, fontWeight: 600 }}>{a.name}</td>
+                                <td style={S.td}>{a.phone || '—'}</td>
+                                <td style={{ ...S.td, textAlign: 'right' }}>{sts.length}</td>
+                                <td style={{ ...S.td, textAlign: 'right', fontWeight: 600 }}>{fmt(comm)}</td>
+                                <td style={{ ...S.td, textAlign: 'right', color: '#059669' }}>{fmt(paid)}</td>
+                                <td style={{ ...S.td, textAlign: 'right', color: comm - paid > 0 ? '#dc2626' : '#059669', fontWeight: 500 }}>{fmt(comm - paid)}</td>
+                              </tr>
+                              {isExpanded && batchBreakdown.length > 0 && (
+                                <tr><td colSpan="7" style={{ padding: '0 12px 16px 44px', background: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
+                                  <div style={{ fontSize: 12, fontWeight: 600, color: '#64748b', marginBottom: 8, marginTop: 8, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Batch-wise breakdown for {a.name}</div>
+                                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                    <thead><tr>
+                                      <th style={{ padding: '6px 10px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#94a3b8', borderBottom: '1px solid #e2e8f0' }}>Batch</th>
+                                      <th style={{ padding: '6px 10px', textAlign: 'right', fontSize: 11, fontWeight: 600, color: '#94a3b8', borderBottom: '1px solid #e2e8f0' }}>Students</th>
+                                      <th style={{ padding: '6px 10px', textAlign: 'right', fontSize: 11, fontWeight: 600, color: '#94a3b8', borderBottom: '1px solid #e2e8f0' }}>Commission</th>
+                                      <th style={{ padding: '6px 10px', textAlign: 'right', fontSize: 11, fontWeight: 600, color: '#94a3b8', borderBottom: '1px solid #e2e8f0' }}>Paid</th>
+                                      <th style={{ padding: '6px 10px', textAlign: 'right', fontSize: 11, fontWeight: 600, color: '#94a3b8', borderBottom: '1px solid #e2e8f0' }}>Balance</th>
+                                      <th style={{ padding: '6px 10px', textAlign: 'center', fontSize: 11, fontWeight: 600, color: '#94a3b8', borderBottom: '1px solid #e2e8f0' }}>Status</th>
+                                    </tr></thead>
+                                    <tbody>
+                                      {batchBreakdown.map((bb, idx) => (
+                                        <tr key={idx}>
+                                          <td style={{ padding: '8px 10px', fontSize: 13, fontWeight: 500, borderBottom: '1px solid #f1f5f9' }}>{bb.name}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 13, textAlign: 'right', borderBottom: '1px solid #f1f5f9' }}>{bb.students}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 13, textAlign: 'right', fontWeight: 600, borderBottom: '1px solid #f1f5f9' }}>{fmt(bb.commission)}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 13, textAlign: 'right', color: '#059669', borderBottom: '1px solid #f1f5f9' }}>{fmt(bb.paid)}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 13, textAlign: 'right', color: bb.balance > 0 ? '#dc2626' : '#059669', fontWeight: 500, borderBottom: '1px solid #f1f5f9' }}>{fmt(bb.balance)}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 13, textAlign: 'center', borderBottom: '1px solid #f1f5f9' }}>
+                                            <span style={S.badge(...(bb.balance === 0 ? ['#d1fae5', '#059669'] : bb.paid > 0 ? ['#fef3c7', '#d97706'] : ['#fee2e2', '#dc2626']))}>{bb.balance === 0 ? 'Cleared' : bb.paid > 0 ? 'Partial' : 'Pending'}</span>
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </td></tr>
+                              )}
+                              {isExpanded && batchBreakdown.length === 0 && (
+                                <tr><td colSpan="7" style={{ padding: '12px 12px 12px 44px', background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#94a3b8', fontSize: 13 }}>No students linked to this agent.</td></tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>);
+          })()}
 
           {/* REPORTS */}
           {page === 'reports' && (() => { const bid = reportBatchId || batches[0]?.id || ''; const batch = batches.find(b => b.id === bid); const report = bid ? getAgentReport(bid) : []; const stats = bid ? getBatchStats(bid) : { count: 0, totalCommission: 0, totalPaid: 0, balance: 0 }; return (<div><h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>Reports</h2><p style={{ color: '#64748b', fontSize: 13, margin: '0 0 20px' }}>{COLLEGES[activeCollege]?.name}</p>
